@@ -67,6 +67,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initTraining();
   initSupportChat();
   initLeadForms();
+  initPopup();
 });
 
 // ---------- Shared service photo-card markup ----------
@@ -472,4 +473,128 @@ function initLeadForms() {
     document.getElementById('ffCity')?.value && `City / Location: ${document.getElementById('ffCity').value}`,
     document.getElementById('ffMessage')?.value && `Details: ${document.getElementById('ffMessage').value}`,
   ], 'ffSuccess');
+}
+
+// ---------- Lead popup (all pages) ----------
+// Opens 20 seconds after every page load or refresh. Closing it does not
+// remember anything, so it shows again on the next load.
+const POPUP_DELAY = 20000;                          // 20 seconds, in milliseconds
+const POPUP_EMAIL = 'autorestyle.dabri@gmail.com';  // where popup enquiries go
+const POPUP_WEB3_KEY = '3f456783-5400-490b-be94-4db59551020f';  // public key from web3forms.com
+const POPUP_WEB3_URL = 'https://api.web3forms.com/submit';
+
+function initPopup() {
+  setTimeout(openPopup, POPUP_DELAY);
+}
+
+function openPopup() {
+  if (document.getElementById('leadPopup')) return;
+
+  const el = document.createElement('div');
+  el.className = 'popup';
+  el.id = 'leadPopup';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-labelledby', 'popupTitle');
+  el.innerHTML = `
+    <div class="form-card">
+      <button class="popup-close" type="button" aria-label="Close">&times;</button>
+      <div id="popupBody">
+        <h3 id="popupTitle" style="font-size:19px;margin-bottom:6px;">Send Us A Message</h3>
+        <p class="muted" style="font-size:13px;margin-bottom:20px;">Fill in your details and we&rsquo;ll get back to you shortly.</p>
+        <form id="popupForm" novalidate>
+          <div class="form-row">
+            <input class="form-field" type="text" name="name" placeholder="Full Name" autocomplete="name">
+            <input class="form-field" type="tel" name="phone" placeholder="Phone Number" autocomplete="tel">
+          </div>
+          <div class="form-row">
+            <input class="form-field" type="email" name="email" placeholder="Email Address" autocomplete="email">
+            <select class="form-field" name="profile">
+              <option value="" selected disabled>Select Profile</option>
+              <option>Dealer</option>
+              <option>Distributor</option>
+              <option>Wholesaler</option>
+            </select>
+          </div>
+          <textarea class="form-field" name="message" placeholder="Your Message (optional)"></textarea>
+          <button type="submit" class="btn btn-primary btn-block" id="popupSubmit" style="margin-top:14px;">Send Message ${ICONS.arrowRight}</button>
+          <p class="form-success form-error" id="popupErr" style="display:none;"></p>
+        </form>
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+  document.body.style.overflow = 'hidden';
+  requestAnimationFrame(() => el.classList.add('open'));
+
+  function onKey(e) { if (e.key === 'Escape') close(); }
+  function close() {
+    el.classList.remove('open');
+    document.body.style.overflow = '';
+    document.removeEventListener('keydown', onKey);
+    setTimeout(() => el.remove(), 300);
+  }
+  document.addEventListener('keydown', onKey);
+  el.querySelector('.popup-close').addEventListener('click', close);
+  el.addEventListener('click', (e) => { if (e.target === el) close(); });   // click outside the card
+
+  const form = el.querySelector('#popupForm');
+  const err = el.querySelector('#popupErr');
+  function showErr(msg, field) {
+    err.style.display = 'flex';
+    err.innerHTML = `${ICONS.x}<span>${msg}</span>`;
+    if (field) form.elements[field].focus();
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const v = (k) => form.elements[k].value.trim();
+
+    if (v('name').length < 2) return showErr('Please enter your name.', 'name');
+    if (v('phone').replace(/\D/g, '').length < 7) return showErr('Please enter a phone number we can reach you on.', 'phone');
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(v('email'))) return showErr('Please enter a valid email address.', 'email');
+    if (!v('profile')) return showErr('Please select your profile.', 'profile');
+    err.style.display = 'none';
+
+    const btn = document.getElementById('popupSubmit');
+    btn.disabled = true;
+    btn.textContent = 'Sending...';
+
+    const note = v('message');
+    const payload = {
+      name: v('name'),
+      phone: v('phone'),
+      email: v('email'),
+      profile: v('profile'),
+      message: 'Profile: ' + v('profile') + (note ? '\n' + note : ''),
+      page: location.pathname
+    };
+    const subject = 'Popup lead \u2014 ' + payload.profile + ' \u2014 ' + payload.name;
+
+    let sent = false, viaMail = false;
+    try {
+      const r = await fetch(POPUP_WEB3_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ access_key: POPUP_WEB3_KEY, from_name: 'Auto ReStyle website popup', subject, ...payload })
+      });
+      sent = r.ok;
+    } catch (ex) { /* fall back below */ }
+
+    if (!sent) {
+      // Last resort: open the visitor's mail app, addressed to the same inbox
+      window.location.href = 'mailto:' + POPUP_EMAIL +
+        '?subject=' + encodeURIComponent(subject) +
+        '&body=' + encodeURIComponent('Name: ' + payload.name + '\nPhone: ' + payload.phone + '\nEmail: ' + payload.email + '\n' + payload.message);
+      viaMail = true;
+    }
+
+    document.getElementById('popupBody').innerHTML = `
+      <h3 style="font-size:19px;margin-bottom:10px;">Thank you!</h3>
+      <p class="muted" style="font-size:14px;">${viaMail
+        ? 'Your email app has opened with your details filled in &mdash; just press send and it reaches us.'
+        : 'We have your details and will get back to you during working hours.'}</p>
+      <p class="muted" style="font-size:14px;margin-top:10px;">Need it sooner? <a href="https://wa.me/919811667475" target="_blank" rel="noopener" style="color:var(--red);font-weight:600;">WhatsApp us</a> or call <a href="tel:+919811667475" style="color:var(--red);font-weight:600;">+91 98116 67475</a>.</p>
+      <button type="button" class="btn btn-primary" id="popupDone" style="margin-top:22px;">Close</button>`;
+    document.getElementById('popupDone').addEventListener('click', close);
+  });
 }
